@@ -18,8 +18,9 @@ from src.demo import (
     scene_size,
     tip_position,
     torque_bar_rect,
+    tuned_button_rect,
 )
-from src.policies import pd_policy
+from src.policies import pd_policy, pd_tuned_policy
 
 
 @pytest.fixture
@@ -263,3 +264,28 @@ def test_gif_export(tmp_path):
     with Image.open(out) as image:
         assert image.n_frames > 50
         assert image.size == (900, 600)
+
+
+def click(position):
+    return pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=position)
+
+
+@pytest.mark.parametrize("event", [
+    pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t),
+    click(tuned_button_rect().center),
+])
+def test_t_key_and_button_toggle_tuned_pd_from_the_same_start(arena, event):
+    demo = Demo(arena, 3)
+    start = arena.runners["PD"].env.state.copy()
+    demo.tick()
+
+    assert demo.handle_events([event], 0.0)
+    runner = arena.runners["PD"]
+    assert runner.policy is pd_tuned_policy
+    assert runner.label == "PD tuned"
+    np.testing.assert_array_equal(runner.env.state, start)
+    assert runner.total_return == 0
+
+    demo.handle_events([event], 1.0)
+    assert runner.policy is pd_policy
+    assert runner.label == "PD"

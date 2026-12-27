@@ -1,7 +1,8 @@
 """PD and SAC side by side, starting from the same state.
 
 Usage: python -m src.demo [--seed-model 0] [--tuned-pd] [--gif PATH]
-Keys: Space pause, R new start, hold Left/Right to push, 1 show/hide random, Esc quit.
+Keys: Space pause, R new start, hold Left/Right to push, 1 show/hide random,
+T original/tuned PD, Esc quit.
 """
 
 import argparse
@@ -53,7 +54,7 @@ TEXT = (232, 234, 237)
 MUTED = (138, 146, 156)
 GREEN = (60, 190, 120)
 COLORS = {"PD": "#D85A30", "SAC": "#378ADD", "Random": "#9A9A9A"}
-HELP = "Space pause    R new start    Hold Left/Right to push    1 random    Esc quit"
+HELP = "Space pause   R new start   Hold Left/Right to push   1 random   T tuned PD   Esc quit"
 
 
 def apply_push(state, direction, strength=PUSH_SPEED, max_speed=8.0):
@@ -145,6 +146,8 @@ class Arena:
 
     def __init__(self, policies):
         self.runners = {name: Runner(policy) for name, policy in policies.items()}
+        for name, runner in self.runners.items():
+            runner.label = name
         self.steps = 0
 
     def reset(self, seed):
@@ -194,6 +197,10 @@ def button_rects():
         -1: pygame.Rect(10, CONTROLS_Y, 230, CONTROLS_H),
         1: pygame.Rect(WIDTH - 240, CONTROLS_Y, 230, CONTROLS_H),
     }
+
+
+def tuned_button_rect():
+    return pygame.Rect(WIDTH - 180, HEIGHT - 32, 170, 26)
 
 
 # Drawing
@@ -289,7 +296,7 @@ def _draw_panel(surface, rect, name, runner, charge, flash):
     pygame.draw.rect(surface, CARD, rect, border_radius=10)
     surface.blit(_draw_pendulum(rect.w, runner, color, charge, flash), (rect.x, rect.y + VIEW_Y))
 
-    title = _text(surface, name, 38, TEXT, topleft=(rect.x + 16, rect.y + 14))
+    title = _text(surface, runner.label, 38, TEXT, topleft=(rect.x + 16, rect.y + 14))
     pygame.draw.rect(surface, color, (rect.x + 16, title.bottom + 3, title.w, 3))
     if runner.is_stable:
         badge = pygame.Rect(0, 0, 70, 24)
@@ -325,7 +332,7 @@ def _draw_chart(surface, runners):
     legend_x = card.right - 16
     for name, runner in reversed(list(runners.items())):
         color = pygame.Color(COLORS.get(name, COLORS["Random"]))
-        label = _text(surface, name, 22, TEXT, topright=(legend_x, card.y + 10))
+        label = _text(surface, runner.label, 22, TEXT, topright=(legend_x, card.y + 10))
         pygame.draw.rect(surface, color, (label.x - 20, label.centery - 2, 14, 4))
         legend_x = label.x - 34
         points = [
@@ -336,7 +343,12 @@ def _draw_chart(surface, runners):
             pygame.draw.lines(surface, color, False, points, 2)
 
 
-def _draw_controls(surface, charge, paused):
+def _draw_controls(surface, charge, paused, tuned):
+    toggle = tuned_button_rect()
+    pygame.draw.rect(surface, GRID if tuned else CARD, toggle, border_radius=6)
+    pygame.draw.rect(surface, TEXT if tuned else GRID, toggle, 2, border_radius=6)
+    _text(surface, "Use original PD (T)" if tuned else "Use tuned PD (T)", 21, TEXT, center=toggle.center)
+
     for direction, rect in button_rects().items():
         active = charge is not None and charge[0] == direction
         pygame.draw.rect(surface, GRID if active else CARD, rect, border_radius=8)
@@ -359,7 +371,7 @@ def _draw_controls(surface, charge, paused):
         _text(surface, "[paused]", 24, TEXT, midleft=(help_rect.right + 24, help_rect.centery))
 
 
-def draw_scene(surface, runners, *, charge=None, flash=None, controls=False, paused=False):
+def draw_scene(surface, runners, *, charge=None, flash=None, controls=False, paused=False, tuned=False):
     """Draw the window or a GIF frame. charge and flash are (direction, power) or None."""
     surface.fill(BACKGROUND)
     width = WIDTH // len(runners)
@@ -368,7 +380,7 @@ def draw_scene(surface, runners, *, charge=None, flash=None, controls=False, pau
         _draw_panel(surface, rect, name, runner, charge, flash)
     _draw_chart(surface, runners)
     if controls:
-        _draw_controls(surface, charge, paused)
+        _draw_controls(surface, charge, paused, tuned)
 
 
 def render_frame(runners):
@@ -397,8 +409,9 @@ class Demo:
 
     KEY_DIRECTIONS = {pygame.K_LEFT: -1, pygame.K_RIGHT: 1}
 
-    def __init__(self, arena, seed):
+    def __init__(self, arena, seed, tuned=False):
         self.arena = arena
+        self.tuned = tuned
         self.seed = seed
         self.paused = False
         self.show_random = False
@@ -421,12 +434,24 @@ class Demo:
             elif event.type == pygame.KEYUP and event.key in self.KEY_DIRECTIONS:
                 self._release(self.KEY_DIRECTIONS[event.key], now, "key")
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if tuned_button_rect().collidepoint(event.pos):
+                    self._toggle_tuned()
                 for direction, rect in button_rects().items():
                     if rect.collidepoint(event.pos):
                         self._press(direction, now, "mouse")
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 self._release(self.charge.direction, now, "mouse")
         return True
+
+    def _toggle_tuned(self):
+        """Swap the PD gains and restart from the same state, so both runs compare."""
+        self.tuned = not self.tuned
+        runner = self.arena.runners["PD"]
+        runner.policy = pd_tuned_policy if self.tuned else pd_policy
+        runner.label = "PD tuned" if self.tuned else "PD"
+        self.charge.cancel()
+        self._flash = None
+        self.arena.reset(self.seed)
 
     def _key_down(self, key, now):
         if key == pygame.K_SPACE:
@@ -437,6 +462,8 @@ class Demo:
             self.arena.reset(self.seed)
         elif key in self.KEY_DIRECTIONS:
             self._press(self.KEY_DIRECTIONS[key], now, "key")
+        elif key == pygame.K_t:
+            self._toggle_tuned()
         elif key in (pygame.K_1, pygame.K_KP1):
             self.show_random = not self.show_random
 
@@ -469,17 +496,17 @@ class Demo:
             charge = (self.charge.direction, self.charge.power(now))
         draw_scene(
             surface, visible,
-            charge=charge, flash=self.flash(now), controls=True, paused=self.paused,
+            charge=charge, flash=self.flash(now), controls=True, paused=self.paused, tuned=self.tuned,
         )
 
 
-def run_window(arena, seed):
+def run_window(arena, seed, tuned=False):
     pygame.init()
     try:
         pygame.display.set_caption("Pendulum-v1: PD vs SAC")
         screen = pygame.display.set_mode(scene_size(controls=True))
         clock = pygame.time.Clock()
-        demo = Demo(arena, seed)
+        demo = Demo(arena, seed, tuned)
         while demo.handle_events(pygame.event.get(), pygame.time.get_ticks() / 1000):
             demo.tick()
             demo.draw(screen, pygame.time.get_ticks() / 1000)
@@ -507,12 +534,14 @@ def main(argv=None):
     if not args.gif:
         policies["Random"] = make_random_policy(args.seed)
     arena = Arena(policies)
+    if args.tuned_pd:
+        arena.runners["PD"].label = "PD tuned"
     try:
         if args.gif:
             export_gif(arena, args.gif, args.seed)
             print(f"Saved {args.gif}")
         else:
-            run_window(arena, args.seed)
+            run_window(arena, args.seed, args.tuned_pd)
     finally:
         arena.close()
 

@@ -63,8 +63,8 @@ Interactive demo, using the trained weights in `models/`:
 python -m src.demo
 ```
 
-`Space` pause · `R` new start · hold `←` `→` (or the on-screen buttons) to charge a push, release to apply it to both pendulums · `1` show the random policy · `Esc` quit.
-Add `--tuned-pd` to compare against the tuned gains.
+`Space` pause · `R` new start · hold `←` `→` (or the on-screen buttons) to charge a push, release to apply it to both pendulums · `1` show the random policy · `T` (or the button) switch between original and tuned PD · `Esc` quit.
+Add `--tuned-pd` to start with the tuned gains.
 
 Reproduce training, evaluation and tests:
 
