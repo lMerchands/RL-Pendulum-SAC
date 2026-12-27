@@ -4,6 +4,9 @@ import pytest
 
 from src.evaluate import main, run_episode, summarize
 from src.policies import make_random_policy, pd_policy
+import gymnasium as gym
+from stable_baselines3 import SAC
+from src.policies import model_path
 
 
 def test_same_seed_gives_same_result():
@@ -56,3 +59,28 @@ def test_cli_writes_outputs_without_models(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "| policy |" in out
     assert "stabilized episodes only" in out
+
+
+def test_cli_evaluates_every_trained_sac_seed(tmp_path):
+    models = tmp_path / "models"
+    models.mkdir()
+    env = gym.make("Pendulum-v1")
+    for seed in (0, 3):
+        SAC("MlpPolicy", env, seed=seed, device="cpu", buffer_size=10).save(model_path(seed, models))
+    results = tmp_path / "results"
+
+    main(["--models-dir", str(models), "--results-dir", str(results), "--episodes", "2"])
+
+    episodes = pd.read_csv(results / "episodes.csv")
+    sac = episodes[episodes["policy"] == "sac"]
+    assert list(sac["training_seed"]) == [0, 0, 3, 3]
+    assert list(sac["eval_seed"]) == [1000, 1001, 1000, 1001]
+    summary = pd.read_csv(results / "metrics.csv").set_index("policy")
+    assert summary.loc["sac", "n_training_seeds"] == 2
+
+
+@pytest.mark.parametrize("episodes", ["0", "-1"])
+def test_cli_rejects_fewer_than_one_episode(tmp_path, capsys, episodes):
+    with pytest.raises(SystemExit):
+        main(["--results-dir", str(tmp_path), "--episodes", episodes])
+    assert "must be at least 1" in capsys.readouterr().err

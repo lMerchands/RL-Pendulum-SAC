@@ -458,6 +458,7 @@ class Demo:
             self.paused = not self.paused
         elif key == pygame.K_r:
             self.seed += 1
+            self.charge.cancel()
             self._flash = None
             self.arena.reset(self.seed)
         elif key in self.KEY_DIRECTIONS:

@@ -208,11 +208,18 @@ def plot_learning_curve(results_dir, path):
     plt.close(figure)
 
 
+def positive_int(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--models-dir", type=Path, default=MODELS_DIR)
     parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
-    parser.add_argument("--episodes", type=int, default=EVAL_EPISODES)
+    parser.add_argument("--episodes", type=positive_int, default=EVAL_EPISODES)
     args = parser.parse_args(argv)
     args.results_dir.mkdir(parents=True, exist_ok=True)
 

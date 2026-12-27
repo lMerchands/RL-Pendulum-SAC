@@ -289,3 +289,14 @@ def test_t_key_and_button_toggle_tuned_pd_from_the_same_start(arena, event):
     demo.handle_events([event], 1.0)
     assert runner.policy is pd_policy
     assert runner.label == "PD"
+
+
+def test_restart_cancels_a_charge_in_progress(demo):
+    demo.handle_events([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT)], 0.0)
+    demo.handle_events([pygame.event.Event(pygame.KEYDOWN, key=pygame.K_r)], 1.0)
+    start = states(demo.arena)
+
+    demo.handle_events([pygame.event.Event(pygame.KEYUP, key=pygame.K_LEFT)], 1.5)
+
+    assert demo.charge.direction is None
+    np.testing.assert_array_equal(states(demo.arena), start)
